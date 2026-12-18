@@ -125,3 +125,26 @@ jobs:
       - name: Verify published platforms
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: docker buildx imagetools inspect "${IMAGE_NAME}:${GITHUB_SHA}"
+
+  deploy:
+    name: Deploy to devops-vm
+    needs: image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, macOS, ARM64]
+    env:
+      IMAGE_NAME: ghcr.io/${{ github.repository }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Transfer image to devops-vm
+        run: |
+          set -euo pipefail
+          IMAGE_NAME=$(printf '%s' "$IMAGE_NAME" | tr '[:upper:]' '[:lower:]')
+          IMAGE="${IMAGE_NAME}:${GITHUB_SHA}"
+          docker pull --platform linux/arm64 "$IMAGE"
+          docker save "$IMAGE" | ssh -T devops 'docker load'
+      - name: Deploy and check application health
+        run: |
+          IMAGE_NAME=$(printf '%s' "$IMAGE_NAME" | tr '[:upper:]' '[:lower:]')
+          IMAGE="${IMAGE_NAME}:${GITHUB_SHA}"
+          ssh -T devops "bash -s -- '$IMAGE'" < scripts/deploy-vm.sh
